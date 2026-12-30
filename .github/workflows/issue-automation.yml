@@ -29,10 +29,6 @@ jobs:
           REPO: ${{ github.repository }}
         with:
           script: |
-            // NOTE: this github-script version exposes the Octokit instance directly
-            // as `github`, so we call github.rest... rather than a helper such as
-            // getOctokit(). Using a helper name would also collide with the
-            // identifiers injected by the action.
             const requiredLabels = [
               { name: "bug", color: "d73a4a", description: "Something isn't working" },
               { name: "enhancement", color: "bfd4f2", description: "New feature or request" },
@@ -115,7 +111,6 @@ jobs:
               return "ok";
             } catch (error) {
               if (error.status === 422) {
-                // Another concurrent run created it.
                 core.setOutput("milestoneNumber", "race");
                 core.info("Milestone v1.0.0 was created by a concurrent run");
                 return "ok";
@@ -137,10 +132,6 @@ jobs:
           REPO: ${{ github.repository }}
         with:
           script: |
-            // Issue resolution helpers. The `opened` event payload exposes the
-            // issue directly, while the `labeled` event payload carries the issue
-            // number only (and not the issue object), so we normalise both paths
-            // here rather than assume a particular shape.
             function event() {
               return (github && github.event) || {};
             }
@@ -169,6 +160,14 @@ jobs:
             function getAuthor() {
               const e = event();
               if (e.issue && e.issue.user) return e.issue.user.login;
+              if (e.issue_number) {
+                try {
+                  const resolved = getIssue();
+                  if (resolved && resolved.user) return resolved.user.login;
+                } catch (error) {
+                  // fall through
+                }
+              }
               return "unknown";
             }
 
@@ -197,8 +196,6 @@ jobs:
               return "priority-medium";
             }
 
-            // Skip automation-generated sub-issues (authored by the bot) and
-            // non-issue artifacts so triage is only applied to human-authored work.
             if (author === "github-actions[bot]" || !issue || /subtask/i.test(issue.title || "")) {
               core.info("Skipping triage for author " + author + " or non-epic artifact");
               return "ok";
@@ -287,6 +284,14 @@ jobs:
             function getAuthor() {
               const e = event();
               if (e.issue && e.issue.user) return e.issue.user.login;
+              if (e.issue_number) {
+                try {
+                  const resolved = getIssue();
+                  if (resolved && resolved.user) return resolved.user.login;
+                } catch (error) {
+                  // fall through
+                }
+              }
               return "unknown";
             }
 
@@ -295,14 +300,11 @@ jobs:
             const title = (issue ? issue.title : "");
             const existingBody = (issue && issue.body) ? issue.body.trim() : "";
 
-            // Never touch automation-generated sub-issues or anything that is not an Epic.
             if (author === "github-actions[bot]" || !/subtask/i.test(title)) {
               core.info("Skipping: bot-authored or not an Epic (" + title + ")");
               return "ok";
             }
 
-            // Idempotency: do not create duplicate sub-issues if the parent body
-            // already carries the Epic Tasks checklist.
             if (existingBody.indexOf("## Epic Tasks") !== -1) {
               core.info("Skipping: parent already broken down");
               return "ok";
@@ -395,6 +397,14 @@ jobs:
             function getAuthor() {
               const e = event();
               if (e.issue && e.issue.user) return e.issue.user.login;
+              if (e.issue_number) {
+                try {
+                  const resolved = getIssue();
+                  if (resolved && resolved.user) return resolved.user.login;
+                } catch (error) {
+                  // fall through
+                }
+              }
               return "unknown";
             }
 
@@ -402,7 +412,6 @@ jobs:
             const author = getAuthor();
             const title = (issue ? issue.title : "");
 
-            // Refresh state from the API so label changes from earlier jobs are seen.
             const live = await github.rest.issues.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -411,7 +420,6 @@ jobs:
             const labels = (live.data.labels || []).map(function (l) { return l.name; });
             const hasPriorityLabel = function (name) { return labels.indexOf(name) !== -1; };
 
-            // Highest priority label wins.
             function getPriorityLabel() {
               for (const name of ["priority-critical", "priority-high", "priority-medium", "priority-low"]) {
                 if (hasPriorityLabel(name)) return name;
@@ -419,9 +427,6 @@ jobs:
               return null;
             }
 
-            // 1. Detect whether this is the first issue by this author in this repo.
-            //    Automation-created sub-issues authored by github-actions[bot] do not
-            //    count as prior issues by the human author.
             let priorIssues = [];
             let searchOk = true;
             const issueFilter = { author: author, state: "all", per_page: 100, sort: "created", direction: "desc" };
@@ -453,7 +458,6 @@ jobs:
               return "failed";
             }
 
-            // 2. Add status labels (never remove category / priority labels).
             const statusLabels = ["needs-review"];
             if (firstTimeContributor) {
               statusLabels.push("first-time-contributor");
@@ -472,7 +476,6 @@ jobs:
               });
             }
 
-            // 3. Apply the v1.0.0 milestone to high/critical priority issues.
             const milestoneLabel = getPriorityLabel();
             if (milestoneLabel === "priority-critical" || milestoneLabel === "priority-high") {
               const found = await github.rest.issues.listMilestones({
@@ -500,7 +503,6 @@ jobs:
               }
             }
 
-            // 4. Post the issue-type specific automated response.
             const responses = {
               bug: "Hi @" + author + ",\n\nThanks for filing this bug. Please follow our [Bug Report Guidelines](https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/blob/main/.github/ISSUE_TEMPLATE/bug_report.md) so we can reproduce and fix it quickly.\n\nThanks!",
               epic: "Hi @" + author + ",\n\nThanks for submitting this epic. Please follow our [Feature Request Process](https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/blob/main/.github/ISSUE_TEMPLATE/feature_request.md) when describing the work, acceptance criteria and impact.\n\nThanks!",
@@ -516,7 +518,6 @@ jobs:
 
             const message = responses[typeKey];
             if (message) {
-              // Idempotent: do not spam a second response for an issue we already replied to.
               let alreadyResponded = false;
               for (let page = 1; page <= 10; page++) {
                 let pageComments = [];
