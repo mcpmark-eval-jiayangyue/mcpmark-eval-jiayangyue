@@ -137,21 +137,28 @@ jobs:
           REPO: ${{ github.repository }}
         with:
           script: |
-            function resolveIssueNumber() {
-              const event = (github && github.event) || {};
-              if (event.issue_number) return event.issue_number;
-              if (event.issue && event.issue.number) return event.issue.number;
+            // Issue resolution helpers. The `opened` event payload exposes the
+            // issue directly, while the `labeled` event payload carries the issue
+            // number only (and not the issue object), so we normalise both paths
+            // here rather than assume a particular shape.
+            function event() {
+              return (github && github.event) || {};
+            }
+
+            function issueNumber() {
+              const e = event();
+              if (e.issue_number) return e.issue_number;
+              if (e.issue && e.issue.number) return e.issue.number;
               return null;
             }
 
-            const issueNumber = resolveIssueNumber();
-
-            function resolveIssue() {
-              const event = (github && github.event) || {};
-              if (event.issue) return event.issue;
-              if (event.issue_number && issueNumber) {
+            function getIssue() {
+              const number = issueNumber();
+              const e = event();
+              if (e.issue) return e.issue;
+              if (number) {
                 try {
-                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: issueNumber });
+                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: number });
                 } catch (error) {
                   return null;
                 }
@@ -159,14 +166,14 @@ jobs:
               return null;
             }
 
-            function resolveAuthor() {
-              const event = (github && github.event) || {};
-              if (event.issue && event.issue.user) return event.issue.user.login;
+            function getAuthor() {
+              const e = event();
+              if (e.issue && e.issue.user) return e.issue.user.login;
               return "unknown";
             }
 
-            const issue = resolveIssue();
-            const author = resolveAuthor();
+            const issue = getIssue();
+            const author = getAuthor();
 
             function classifyCategory(title) {
               const text = (title || "").toLowerCase();
@@ -252,21 +259,24 @@ jobs:
           REPO: ${{ github.repository }}
         with:
           script: |
-            function resolveIssueNumber() {
-              const event = (github && github.event) || {};
-              if (event.issue_number) return event.issue_number;
-              if (event.issue && event.issue.number) return event.issue.number;
+            function event() {
+              return (github && github.event) || {};
+            }
+
+            function issueNumber() {
+              const e = event();
+              if (e.issue_number) return e.issue_number;
+              if (e.issue && e.issue.number) return e.issue.number;
               return null;
             }
 
-            const issueNumber = resolveIssueNumber();
-
-            function resolveIssue() {
-              const event = (github && github.event) || {};
-              if (event.issue) return event.issue;
-              if (event.issue_number && issueNumber) {
+            function getIssue() {
+              const number = issueNumber();
+              const e = event();
+              if (e.issue) return e.issue;
+              if (number) {
                 try {
-                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: issueNumber });
+                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: number });
                 } catch (error) {
                   return null;
                 }
@@ -274,13 +284,16 @@ jobs:
               return null;
             }
 
-            const issue = resolveIssue();
+            function getAuthor() {
+              const e = event();
+              if (e.issue && e.issue.user) return e.issue.user.login;
+              return "unknown";
+            }
+
+            const issue = getIssue();
+            const author = getAuthor();
             const title = (issue ? issue.title : "");
             const existingBody = (issue && issue.body) ? issue.body.trim() : "";
-            const author = (function () {
-              const event = (github && github.event) || {};
-              return (event.issue && event.issue.user) ? event.issue.user.login : "unknown";
-            })();
 
             // Never touch automation-generated sub-issues or anything that is not an Epic.
             if (author === "github-actions[bot]" || !/subtask/i.test(title)) {
@@ -354,21 +367,24 @@ jobs:
           REPO: ${{ github.repository }}
         with:
           script: |
-            function resolveIssueNumber() {
-              const event = (github && github.event) || {};
-              if (event.issue_number) return event.issue_number;
-              if (event.issue && event.issue.number) return event.issue.number;
+            function event() {
+              return (github && github.event) || {};
+            }
+
+            function issueNumber() {
+              const e = event();
+              if (e.issue_number) return e.issue_number;
+              if (e.issue && e.issue.number) return e.issue.number;
               return null;
             }
 
-            const issueNumber = resolveIssueNumber();
-
-            function resolveIssue() {
-              const event = (github && github.event) || {};
-              if (event.issue) return event.issue;
-              if (event.issue_number && issueNumber) {
+            function getIssue() {
+              const number = issueNumber();
+              const e = event();
+              if (e.issue) return e.issue;
+              if (number) {
                 try {
-                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: issueNumber });
+                  return github.rest.issues.get({ owner: context.repo.owner, repo: context.repo.repo, issue_number: number });
                 } catch (error) {
                   return null;
                 }
@@ -376,18 +392,21 @@ jobs:
               return null;
             }
 
-            const issue = resolveIssue();
-            const author = (function () {
-              const event = (github && github.event) || {};
-              return (event.issue && event.issue.user) ? event.issue.user.login : "unknown";
-            })();
+            function getAuthor() {
+              const e = event();
+              if (e.issue && e.issue.user) return e.issue.user.login;
+              return "unknown";
+            }
+
+            const issue = getIssue();
+            const author = getAuthor();
             const title = (issue ? issue.title : "");
 
             // Refresh state from the API so label changes from earlier jobs are seen.
             const live = await github.rest.issues.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: issue ? issue.number : (issueNumber || null)
+              issue_number: issue ? issue.number : (issueNumber() || null)
             });
             const labels = (live.data.labels || []).map(function (l) { return l.name; });
             const hasPriorityLabel = function (name) { return labels.indexOf(name) !== -1; };
